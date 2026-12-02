@@ -68,8 +68,8 @@ violations each entry suppressed, and lists the entries that suppressed nothing.
 - `lintText(text, filePath)` returns `[{ line, rule, excerpt }]`;
 - `newViolations(oldText, newText, filePath)` returns only the violations an edit adds; moving an existing
   comment adds none. It compares what each text reports, so a violation the old text hid counts as added: an
-  edit that removes a merge-conflict marker, or gives a function its first branch, makes the functions behind it
-  checkable, and their missing docstrings are reported;
+  edit that removes a merge-conflict marker makes the functions behind the marker checkable, and their missing
+  docstrings are reported;
 - `isScanned(filePath)` tells whether a file type is read at all;
 - `loadConfig(repoRoot)` and `policyFor(config, relativePath)` apply `.comment-lint.json` the same way the
   command line does.
