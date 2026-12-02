@@ -1,0 +1,3 @@
+# see #12
+key: "value # not a comment"
+other: it's fine # since #3

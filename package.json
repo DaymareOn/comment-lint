@@ -1,0 +1,23 @@
+{
+  "name": "comment-lint",
+  "version": "1.0.0",
+  "description": "Finds code comments and test names that cite tickets, dates or history, deferred work, non-English text, and functions with logic that lack a docstring.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "comment-lint": "cli.mjs"
+  },
+  "exports": "./rules.mjs",
+  "files": [
+    "cli.mjs",
+    "rules.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test comment-lint.test.mjs"
+  }
+}

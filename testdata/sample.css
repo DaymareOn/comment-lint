@@ -1,0 +1,4 @@
+/* #fff and #123456 are colours */
+a { color: #fff; background: url(http://example.com/x.png); }
+/* see #12 */
+b { content: "/* not a comment */"; }
