@@ -145,9 +145,9 @@ test('date: positives and negatives', () => {
 });
 
 test('history: positives and negatives', () => {
-  const phrases = ['used to live inline', 'main() used to wrap a call', 'used to be exported', 'previously a map', 'formerly the main entry', 'originally written for x', 'pre-#7 behaviour', 'before #7 this', 'since #7 this', 'post-#7 code', 'was renamed', 'was changed to x', 'was removed', 'the old code', 'the old version', 'fixed in v2', 'regression of the cache'];
+  const phrases = ['used to live inline', 'Reads the file. This flag used to be global', 'Reads the file. used to wrap it','main() used to wrap a call', 'used to be exported', 'previously a map', 'formerly the main entry', 'originally written for x', 'pre-#7 behaviour', 'before #7 this', 'since #7 this', 'post-#7 code', 'was renamed', 'was changed to x', 'was removed', 'the old code', 'the old version', 'fixed in v2', 'regression of the cache'];
   for (const p of phrases) assert.ok(ruleIds('// ' + p + '\n', 'a.js').includes('history'), p);
-  for (const p of ['a lock no longer held is released', 'this is used to compute totals', 'it can be used to filter', 'fixed width columns', 'the old, odd, ordering', 'Used to confirm the target', 'clear any previously written copy', 'a number, used to size a need', 'a number (used to size a need)', 'the course is fixed in advance', 'when nothing was removed it stays', 'a record whose post was changed fails', 'the directory was removed and the restore failed']) {
+  for (const p of ['a lock no longer held is released', 'this is used to compute totals', 'it can be used to filter', 'fixed width columns', 'the old, odd, ordering', 'Used to confirm the target', 'Reads the checks file. Used to choose an existing check','clear any previously written copy', 'a number, used to size a need', 'a number (used to size a need)', 'the course is fixed in advance', 'when nothing was removed it stays', 'a record whose post was changed fails', 'the directory was removed and the restore failed']) {
     assert.ok(!ruleIds('// ' + p + '\n', 'a.js').includes('history'), p);
   }
 });

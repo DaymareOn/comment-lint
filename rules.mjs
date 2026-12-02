@@ -767,7 +767,8 @@ function hasIssueRef(raw, colourLang) {
 /**
  * Whether the text tells the code's past. Besides the fixed phrases:
  *  - the two words "used" and "to" in a row are a breach when "be" follows, or when the word before them is not one
- *    that makes it a present-tense purpose; a comma or an opening parenthesis right before them is a purpose too;
+ *    that makes it a present-tense purpose; a comma or an opening parenthesis right before them is a purpose too,
+ *    and so is a capital "Used" that opens a sentence (« Reads the file. Used to choose... »);
  *  - a change verb after "was" (changed, removed, moved and so on) describes an event of the running program when a subordinating word such as
  *    "when" or "whose" comes earlier in the line, or when "and" or "or" follows; those are not code history;
  *  - the adverb meaning "at an earlier time", right after a word such as "any" or "the", describes the state of data;
@@ -780,7 +781,7 @@ function hasHistory(text) {
     const head = text.slice(0, m.index);
     if (/[,(]\s*$/.test(head)) continue;
     const before = /(\w+)\W*$/.exec(head);
-    if (!before) {
+    if (!before || /[.!?;:]\s*$/.test(head)) {
       if (m[0][0] === 'U') continue;
       return true;
     }
