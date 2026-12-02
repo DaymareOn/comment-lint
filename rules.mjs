@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** Every rule id, in the order used by reports. */
-export const RULES = ['issue-ref', 'date', 'history', 'todo', 'french', 'test-name', 'missing-doc'];
+export const RULES = ['issue-ref', 'date', 'history', 'todo', 'non-english', 'test-name', 'missing-doc'];
 
 const EXCERPT_MAX = 120;
 
@@ -735,9 +735,23 @@ const USED_TO_SKIP = new Set([
   'widely', 'not', 'never', 'always',
 ]);
 const TODO_RES = [/\b(?:TODO|FIXME|XXX)\b/, /\b(?:todo|fixme)(?=:)/i];
-const FRENCH_WORDS = new Set(
-  'le la les des du une est sont pour avec dans sur qui que pas ne ce cette au aux mais ou donc être avoir fait quand'.split(' ')
+// Function words per language. Words that are also common in English comments or code (as, do, is, die, el, es,
+// per, non, van, op, em, lo, sin, con, del, da) are left out, and two distinct words of ONE language are needed.
+const FOREIGN_WORDS = [
+  'le la les des du une est sont pour avec dans sur qui que pas ne ce cette au aux mais ou donc être avoir fait quand',
+  'los las una por para que está están pero como cuando también este esta muy sobre',
+  'der das und ist nicht mit für auf dem den ein eine sich wird auch oder wenn werden',
+  'il gli della delle che è sono una questo questa quando anche',
+  'os uma não com para que é são mas quando também este esta',
+  'het een en niet met voor dat zijn wordt ook maar wanneer',
+].map((list) => new Set(list.split(' ')));
+// English function words that no language of FOREIGN_WORDS writes the same way (so « a », « in », « on », « is »,
+// « as » are left out: they also occur in French, Spanish, Italian, German or Dutch text).
+const ENGLISH_WORDS = new Set(
+  'the an of to and are for with that this it be by from not which like when if into than these those their'.split(' ')
 );
+const ACCENTED_RE = /[À-ÖØ-öø-ÿĀ-ſ]/g;
+const NON_LATIN_WORD_RE = /[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}]{2,}/u;
 const COLOUR_LANGS = new Set(['css', 'scss', 'markup']);
 
 /** Whether the text cites an issue or pull request; a bare three- or six-digit hash token counts as a colour in style files. */
@@ -798,7 +812,7 @@ function lineRules(text, colourLang) {
 }
 
 /**
- * The text without its quoted parts: an English comment may quote a French message or an example reference.
+ * The text without its quoted parts: an English comment may quote a message in another language or an example reference.
  * Typographic quotes and guillemets are always removed; straight double quotes only when the line holds an even
  * number of them, since an odd count means a quotation that continues on another line and pairing would swap
  * quoted and unquoted text.
@@ -809,20 +823,26 @@ function unquoted(text) {
   return out;
 }
 
-/** Whether a whole comment is written in French: two distinct function words, or two accented letters, outside quotes. */
-function looksFrench(raw) {
+/**
+ * Whether a whole comment is written in a language other than English, judged outside quotes.
+ *  - Two distinct function words of the same other language are enough on their own.
+ *  - Two accented Latin letters, or a word of two letters or more in a non-Latin script, count only when the
+ *    comment holds no English function word: an English sentence may cite « É, Ø » or « 中文 » as examples.
+ *    One accent (« Café ») or one Greek letter (« Δt ») never counts.
+ */
+function looksNonEnglish(raw) {
   const text = unquoted(raw);
-  const seen = new Set();
-  for (const w of text.toLowerCase().match(/\p{L}+/gu) || []) if (FRENCH_WORDS.has(w)) seen.add(w);
-  if (seen.size >= 2) return true;
-  return (text.match(/[éèêàçùûôî]/gi) || []).length >= 2;
+  const words = new Set(text.toLowerCase().match(/\p{L}+/gu) || []);
+  if (FOREIGN_WORDS.some((set) => [...words].filter((w) => set.has(w)).length >= 2)) return true;
+  if ([...words].some((w) => ENGLISH_WORDS.has(w))) return false;
+  return NON_LATIN_WORD_RE.test(text) || (text.match(ACCENTED_RE) || []).length >= 2;
 }
 
-/** Whether a single line holds at least one French function word or accented letter; picks the line a French group is reported on. */
-function hasFrenchSignal(raw) {
+/** Whether a single line holds one sign of another language; picks the line a non-English group is reported on. */
+function hasNonEnglishSignal(raw) {
   const text = unquoted(raw);
-  if (/[éèêàçùûôî]/i.test(text)) return true;
-  return (text.toLowerCase().match(/\p{L}+/gu) || []).some((w) => FRENCH_WORDS.has(w));
+  if (NON_LATIN_WORD_RE.test(text) || (text.match(ACCENTED_RE) || []).length > 0) return true;
+  return (text.toLowerCase().match(/\p{L}+/gu) || []).some((w) => FOREIGN_WORDS.some((set) => set.has(w)));
 }
 
 /** Shortens text to the excerpt limit. */
@@ -832,7 +852,7 @@ function clip(s) {
 }
 
 /**
- * Groups comments so a French sentence split over several lines is judged as one text: block, markup and docstring
+ * Groups comments so a sentence split over several lines is judged as one text: block, markup and docstring
  * comments are one group each; consecutive full-line line comments on adjacent lines form one group.
  */
 function commentGroups(ctx) {
@@ -858,9 +878,9 @@ function commentViolations(ctx, info, out) {
       for (const rule of lineRules(l.text, colour)) out.push({ line: l.line, rule, excerpt: clip(l.text) });
     }
     const joined = g.lines.map((l) => l.text).join(' ');
-    if (joined && looksFrench(joined)) {
-      const first = g.lines.find((l) => hasFrenchSignal(l.text)) || g.lines.find((l) => l.text) || g.lines[0];
-      out.push({ line: first.line, rule: 'french', excerpt: clip(first.text) });
+    if (joined && looksNonEnglish(joined)) {
+      const first = g.lines.find((l) => hasNonEnglishSignal(l.text)) || g.lines.find((l) => l.text) || g.lines[0];
+      out.push({ line: first.line, rule: 'non-english', excerpt: clip(first.text) });
     }
   }
 }

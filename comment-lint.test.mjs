@@ -29,7 +29,7 @@ function fixture(name) {
 }
 
 test('fixtures: JavaScript', () => {
-  assert.deepEqual(fixture('sample.js'), ['1:issue-ref', '5:todo', '6:history', '7:date', '8:french', '10:history', '23:missing-doc', '36:test-name', '44:test-name']);
+  assert.deepEqual(fixture('sample.js'), ['1:issue-ref', '5:todo', '6:history', '7:date', '8:non-english', '10:history', '23:missing-doc', '36:test-name', '44:test-name']);
 });
 
 test('fixtures: Go', () => {
@@ -168,20 +168,37 @@ test('todo: positives and negatives', () => {
   assert.deepEqual(ruleIds('const todo = "TODO";\n', 'a.js'), []);
 });
 
-test('french: two function words or two accents', () => {
-  assert.deepEqual(ruleIds('// Le fichier est ici\n', 'a.js'), ['french']);
-  assert.deepEqual(ruleIds('# des tests pour la suite\n', 'a.py'), ['french']);
-  assert.deepEqual(ruleIds('// Résumé\n', 'a.js'), ['french']);
-  assert.deepEqual(ruleIds('<!-- Une cellule qui sert -->\n', 'a.xml'), ['french']);
+test('non-english: two function words of one language, two accents, or a non-Latin word', () => {
+  assert.deepEqual(ruleIds('// Le fichier est ici\n', 'a.js'), ['non-english']);
+  assert.deepEqual(ruleIds('# des tests pour la suite\n', 'a.py'), ['non-english']);
+  assert.deepEqual(ruleIds('// Résumé\n', 'a.js'), ['non-english']);
+  assert.deepEqual(ruleIds('<!-- Une cellule qui sert -->\n', 'a.xml'), ['non-english']);
+  assert.deepEqual(ruleIds('// los datos para cada fila\n', 'a.js'), ['non-english']);
+  assert.deepEqual(ruleIds('// Der Wert wird nicht gespeichert\n', 'a.go'), ['non-english']);
+  assert.deepEqual(ruleIds('# het bestand wordt gelezen\n', 'a.py'), ['non-english']);
+  assert.deepEqual(ruleIds('// Größe\n', 'a.js'), ['non-english']);
+  assert.deepEqual(ruleIds('// Проверка входных данных\n', 'a.js'), ['non-english']);
+  assert.deepEqual(ruleIds('// 入力を検証する\n', 'a.js'), ['non-english']);
+  assert.deepEqual(ruleIds('// Configuración de la conexión a la base\n', 'a.js'), ['non-english']);
+});
+
+test('non-english: English comments with a loan word, a symbol or a code word stay clean', () => {
   assert.deepEqual(ruleIds('// la\n', 'a.js'), []);
   assert.deepEqual(ruleIds('// Café\n', 'a.js'), []);
   assert.deepEqual(ruleIds('// the la la la song\n', 'a.js'), []);
+  assert.deepEqual(ruleIds('// Δt is the step, in seconds\n', 'a.js'), []);
+  assert.deepEqual(ruleIds('// el is the DOM element; es modules only\n', 'a.js'), []);
+  assert.deepEqual(ruleIds('// as is, do it per second, non-null\n', 'a.js'), []);
+  assert.deepEqual(ruleIds('// 3 × 4 ÷ 2\n', 'a.js'), []);
+  assert.deepEqual(ruleIds("// Avoids \\b\\w which doesn't match Unicode letters like É, Ø, etc.\n", 'a.ts'), []);
+  assert.deepEqual(ruleIds('// Title case for cased scripts; non-cased scripts (中文, العربية) are kept as they are.\n', 'a.cs'), []);
+  assert.deepEqual(ruleIds('// "français" → "Français"; non-cased scripts (中文, العربية, …) are left unchanged.\n', 'a.cs'), []);
   assert.deepEqual(ruleIds('const s = "le fichier est ici";\n', 'a.js'), []);
   assert.deepEqual(ruleIds('// the tester sees "Échec : terminated" and “Êtes-vous” instead\n', 'a.js'), []);
 });
 
-test('french: a sentence split over adjacent lines is one comment', () => {
-  assert.deepEqual(hits('// la liste\n// des fichiers\nconst a = 1;\n', 'a.js'), ['1:french']);
+test('non-english: a sentence split over adjacent lines is one comment', () => {
+  assert.deepEqual(hits('// la liste\n// des fichiers\nconst a = 1;\n', 'a.js'), ['1:non-english']);
 });
 
 test('test-name: JavaScript titles', () => {
@@ -262,7 +279,7 @@ test('isScanned: the languages the linter reads', () => {
 });
 
 test('every rule id is a documented rule', () => {
-  assert.deepEqual(RULES, ['issue-ref', 'date', 'history', 'todo', 'french', 'test-name', 'missing-doc']);
+  assert.deepEqual(RULES, ['issue-ref', 'date', 'history', 'todo', 'non-english', 'test-name', 'missing-doc']);
 });
 
 /** Runs the command-line scanner and returns its status and output. */

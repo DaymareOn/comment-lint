@@ -11,7 +11,7 @@ rules a program can check. It has no dependencies and needs Node.js 20 or later.
 | `date` | contains a calendar date such as `2026-05-01` or `2026-05` |
 | `history` | tells the code's past: « used to », « previously », « was replaced », « fixed in », « the old code »… |
 | `todo` | holds deferred work: `TODO`, `FIXME`, `XXX` in upper case, or `todo:` / `fixme:` in any case |
-| `french` | is written in French (two French function words, or two accented letters) |
+| `non-english` | is not written in English: two function words of one other language (French, Spanish, German, Italian, Portuguese, Dutch), two accented letters, or a word in a non-Latin script |
 | `test-name` | is a test title or test function name that cites a ticket, a date or the code's past |
 | `missing-doc` | is missing: a function with logic (a branch, a loop, or four lines or more) has no docstring |
 
