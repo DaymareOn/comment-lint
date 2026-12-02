@@ -18,8 +18,9 @@ rules a program can check. It has no dependencies and needs Node.js 20 or later.
 Strings are never read as comments: each language has its own small lexer that skips string literals, template
 literals and regular expressions.
 
-`missing-doc` covers JavaScript, TypeScript, Go, Python and C#. For C and C++ files the summary prints
-`unsupported: missing-doc for C/C++`.
+`missing-doc` covers JavaScript, TypeScript, Go, Python, C# and C/C++. In C and C++ it checks function
+definitions at file or namespace scope and member functions defined inside their class body; a member defined
+outside its class (`Ret Class::method() {`) is skipped, because its doc lives on the declaration in the header.
 
 ## Run
 

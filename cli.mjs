@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 import { RULES, lintText, languageOf, loadConfig, policyFor } from './rules.mjs';
 
 const MAX_BYTES = 2 * 1024 * 1024;
-const UNSUPPORTED_DOC = new Set(['cpp']);
 const NO_DOC_FINDER = new Set(['java', 'rust', 'kotlin', 'swift', 'css', 'scss', 'ps1', 'sh', 'yaml', 'toml', 'ruby', 'r', 'perl', 'cmake', 'make', 'docker', 'markup', 'batch']);
 
 /** Prints a usage error and exits with code 2. */
@@ -69,7 +68,7 @@ function scan(opts) {
   const suppressed = new Map(config.allow.map((a) => [a, 0]));
   const violations = [];
   const languages = new Map();
-  const unsupported = { cpp: 0, other: 0 };
+  let unsupported = 0;
   let skipped = 0;
   let errors = 0;
   for (const rel of rels) {
@@ -89,8 +88,7 @@ function scan(opts) {
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     const lang = languageOf(rel);
     languages.set(lang, (languages.get(lang) || 0) + 1);
-    if (UNSUPPORTED_DOC.has(lang)) unsupported.cpp++;
-    else if (NO_DOC_FINDER.has(lang)) unsupported.other++;
+    if (NO_DOC_FINDER.has(lang)) unsupported++;
     try {
       for (const v of lintText(text, rel)) {
         if (policy.allowed.has(v.rule)) {
@@ -116,7 +114,7 @@ function main() {
   const files = new Set(res.violations.map((v) => v.path)).size;
   const langs = Object.fromEntries([...res.languages].sort());
   if (opts.json) {
-    const summary = { counts, total: res.violations.length, filesWithViolations: files, filesScanned: langs, unsupportedMissingDocCpp: res.unsupported.cpp, skippedLarge: res.skipped, errors: res.errors, allow: res.allow };
+    const summary = { counts, total: res.violations.length, filesWithViolations: files, filesScanned: langs, skippedLarge: res.skipped, errors: res.errors, allow: res.allow };
     process.stdout.write(JSON.stringify({ violations: res.violations, summary }, null, 2) + '\n');
   } else {
     const lines = res.violations.map((v) => `${v.path}:${v.line}: ${v.rule}: ${v.excerpt}`);
@@ -124,8 +122,7 @@ function main() {
     for (const r of res.wanted) lines.push(`${r}: ${counts[r]}`);
     lines.push(`total: ${res.violations.length} violations in ${files} files`);
     lines.push(`files scanned: ${[...res.languages].sort().map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}`);
-    lines.push(`unsupported: missing-doc for C/C++ (${res.unsupported.cpp} files)`);
-    lines.push(`no function finder for missing-doc: ${res.unsupported.other} files of other languages`);
+    lines.push(`no function finder for missing-doc: ${res.unsupported} files of other languages`);
     for (const a of res.allow) {
       lines.push(a.suppressed > 0 ? `allow: ${a.rule} ${a.paths.join(',')} suppressed ${a.suppressed} (${a.reason})` : `allow unused: ${a.rule} ${a.paths.join(',')}`);
     }

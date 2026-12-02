@@ -41,7 +41,7 @@ register('clike', 'ts', ['.ts'], { regex: true, template: true });
 register('clike', 'ts', ['.tsx'], { regex: true, template: true, jsxUrl: true });
 register('clike', 'go', ['.go'], { rawBacktick: true });
 register('clike', 'cs', ['.cs'], { csharp: true, triple: true });
-register('clike', 'cpp', ['.c', '.cc', '.cpp', '.h', '.hpp'], { cppRaw: true, digitSep: true });
+register('clike', 'cpp', ['.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.inl'], { cppRaw: true, digitSep: true });
 register('clike', 'java', ['.java'], { triple: true });
 register('clike', 'rust', ['.rs'], { rust: true, nestedBlock: true });
 register('clike', 'kotlin', ['.kt'], { triple: true, nestedBlock: true });
@@ -1286,6 +1286,161 @@ function findCsFunctions(ctx, M, bi) {
   return fns;
 }
 
+const CPP_NOT_FUNCTIONS = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'sizeof', 'else', 'do', 'defined', 'alignof', 'static_assert', 'decltype', 'typeof', 'throw', 'new', 'delete']);
+const CPP_ATTRIBUTE_CALL = /\b(?:alignas|_Alignas|__declspec|__attribute__)\s*\(\)/g;
+const CPP_ACCESS_LABEL = /^\s*(?:(?:public|private|protected)(?:\s+(?:Q_)?slots)?|signals|Q_SIGNALS|Q_SLOTS)\s*$/;
+const CPP_SKIP_LINE = /^(?:template\s*<.*>|\[\[[^\]]*\]\]|[A-Z_][A-Z0-9_]*(?:\s*\(.*\))?)$/;
+const CPP_QUALIFIERS = /^((?:\s|const\b|volatile\b|noexcept\b|override\b|final\b|mutable\b|throw\b|&&?|\(\)|[A-Z_][A-Z0-9_]*\b)*)(?:->(?:[^:;]|::)*)?(?::(?!:).*)?$/s;
+
+/** Blanks every preprocessor directive, continuation lines included, so macro bodies never unbalance the braces. */
+function blankPreprocessor(M) {
+  return M.replace(/^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*/gm, (s) => s.replace(/[^\n\r]/g, ' '));
+}
+
+/** Index of the `>` closing the angle bracket opened at `i` in `s`, stepping over parentheses, or -1 when it is a comparison. */
+function skipAngle(s, i) {
+  let depth = 0;
+  let paren = 0;
+  for (let j = i; j < s.length; j++) {
+    const c = s[j];
+    if (c === '(') paren++;
+    else if (c === ')') paren--;
+    else if (paren === 0 && (c === ';' || c === '{' || c === '}' || c === '=')) return -1;
+    else if (paren === 0 && c === '<') depth++;
+    else if (paren === 0 && c === '>' && s[j - 1] !== '-' && --depth === 0) return j;
+  }
+  return -1;
+}
+
+/** Top-level parenthesis groups of the declaration head M[from, to) as [open, close] pairs, skipping template argument lists. */
+function cppParenGroups(M, bi, from, to) {
+  const groups = [];
+  let i = from;
+  while (i < to) {
+    if (M[i] === '(' && bi.paren[i] > i) {
+      groups.push([i, bi.paren[i]]);
+      i = bi.paren[i] + 1;
+    } else if (M[i] === '<' && /\w/.test(M[i - 1] || '')) {
+      const close = skipAngle(M.slice(i, to), 0);
+      i = close < 0 ? i + 1 : i + close + 1;
+    } else i++;
+  }
+  return groups;
+}
+
+/** The head text with every top-level parenthesis group collapsed to `()` and every leading template parameter list removed. */
+function cppFlatHead(M, bi, from, to) {
+  let out = '';
+  let last = from;
+  for (const [o, c] of cppParenGroups(M, bi, from, to)) {
+    out += M.slice(last, o) + '()';
+    last = c + 1;
+  }
+  out += M.slice(last, to);
+  const t = /^\s*template\s*</.exec(out);
+  if (t) {
+    const close = skipAngle(out, t[0].length - 1);
+    if (close >= 0) out = out.slice(close + 1);
+  }
+  return out.replace(CPP_ATTRIBUTE_CALL, '');
+}
+
+/** Whether a flattened declaration head assigns something with a top-level equals sign, as a variable initializer does. */
+function cppAssigns(flat) {
+  return flat.replace(/\boperator\s*(?:\(\)|[^\w\s(]+)/g, 'operator').replace(/[=!<>]=/g, '').includes('=');
+}
+
+/**
+ * Decides whether the declaration M[stmt, open) followed by a brace is a function definition that this tool pairs
+ * with a doc comment: a free function or a member defined in its class. Returns the name, or null for a variable
+ * initializer, a macro call, an out-of-class member definition or anything else. `className` is set inside a
+ * class body, where a constructor, a destructor and a conversion operator carry no return type.
+ */
+function cppFunctionName(M, bi, stmt, open, className) {
+  const flat = cppFlatHead(M, bi, stmt, open);
+  if (!flat.includes('()') || cppAssigns(flat)) return null;
+  for (const [o, c] of cppParenGroups(M, bi, stmt, open)) {
+    const before = M.slice(stmt, o);
+    if (/\boperator\s*$/.test(before) && M.slice(o + 1, c).trim() === '') continue;
+    const rest = M.slice(c + 1, open).replace(/\[\[[^\]]*\]\]/g, ' ').replace(/\([^()]*\)/g, '()').replace(/\([^()]*\)/g, '()');
+    if (/[;=]/.test(rest.replace(/[=!<>]=/g, '')) || !CPP_QUALIFIERS.test(rest)) continue;
+    const op = /\boperator\b(?:\s*[^\w\s(]+|\s*\(\)|\s+[\w:<>*&\s]+?)?\s*$/.exec(before);
+    const id = op ? null : /(~?[A-Za-z_]\w*)\s*$/.exec(before);
+    if (!op && !id) return null;
+    const name = op ? 'operator' : id[1];
+    const nameStart = op ? op.index : id.index;
+    if (/::\s*$/.test(before.slice(0, nameStart)) || CPP_NOT_FUNCTIONS.has(name)) return null;
+    const prefix = cppFlatHead(M, bi, stmt, stmt + nameStart).replace(/\[\[[^\]]*\]\]/g, ' ');
+    const typed = /[\w>*&\]]/.test(prefix);
+    const memberLike = className !== null && (name === className || name.startsWith('~') || name === 'operator');
+    return typed || memberLike ? name : null;
+  }
+  return null;
+}
+
+/** The name of the class, struct or union whose head is `flat`, or '' for an anonymous one; null when `flat` is no such head. */
+function cppClassName(flat) {
+  if (flat.includes('(') || /\benum\b/.test(flat) || flat.replace(/[=!<>]=/g, '').includes('=')) return null;
+  const k = /(?:^|[^\w])(?:class|struct|union)\b([^:]*)/.exec(flat);
+  if (!k) return null;
+  const names = (k[1].replace(/<.*$/, '').match(/\w+/g) || []).filter((w) => w !== 'final');
+  return names.length ? names[names.length - 1] : '';
+}
+
+/** The offset where the declaration's own signature starts: leading template, attribute and macro-only lines are skipped. */
+function cppSignatureStart(M, stmt, nameLimit) {
+  let pos = stmt;
+  for (;;) {
+    while (pos < nameLimit && /\s/.test(M[pos])) pos++;
+    const e = lineEnd(M, pos);
+    if (e >= nameLimit || !CPP_SKIP_LINE.test(M.slice(pos, e).trim())) return pos;
+    pos = e;
+  }
+}
+
+/** Collects the function definitions of one namespace, extern block or class body into `fns`, never entering function bodies. */
+function walkCppScope(M, bi, from, to, className, fns) {
+  let stmt = from;
+  for (let i = from; i < to; i++) {
+    const c = M[i];
+    if (c === ';') stmt = i + 1;
+    else if (c === '(' || c === '[') {
+      const close = (c === '(' ? bi.paren : bi.square)[i];
+      if (close > i) i = close;
+    } else if (c === ':' && M[i - 1] !== ':' && M[i + 1] !== ':' && CPP_ACCESS_LABEL.test(M.slice(stmt, i))) stmt = i + 1;
+    else if (c === '{') {
+      const close = bi.brace[i];
+      if (close < i || close >= to) return;
+      const flat = cppFlatHead(M, bi, stmt, i);
+      let nx = close + 1;
+      while (nx < to && /\s/.test(M[nx])) nx++;
+      if (/\)[^:;]*(?<!:):(?!:)/.test(flat) && (M[nx] === ',' || M[nx] === '{')) {
+        i = close;
+        continue;
+      }
+      const cls = cppClassName(flat);
+      if (/\bnamespace\b/.test(flat) && !flat.includes('(') || /^\s*extern\s*"[^"]*"\s*$/.test(flat)) {
+        walkCppScope(M, bi, i + 1, close, null, fns);
+        stmt = close + 1;
+      } else if (cls !== null) walkCppScope(M, bi, i + 1, close, cls, fns);
+      else {
+        const name = cppFunctionName(M, bi, stmt, i, className);
+        if (name !== null) fns.push({ name, head: cppSignatureStart(M, stmt, i), bodyText: M.slice(i + 1, close), bodyStart: i });
+        if (!cppAssigns(flat)) stmt = close + 1;
+      }
+      i = close;
+    }
+  }
+}
+
+/** Finds the C and C++ function definitions that have a body, in namespaces, extern blocks and class bodies. */
+function findCppFunctions(M) {
+  const P = blankPreprocessor(M);
+  const fns = [];
+  walkCppScope(P, bracketIndex(P), 0, P.length, null, fns);
+  return fns;
+}
+
 /** Whether a function body counts as logic: at least four non-blank lines or a branch or loop keyword. */
 function hasLogic(bodyText, branchRe) {
   const nonBlank = bodyText.split('\n').filter((l) => l.trim()).length;
@@ -1332,6 +1487,9 @@ function missingDocViolations(ctx, info, M, out) {
       for (let l = lineOf(ctx, f.head) - 1; l >= 1 && skipRe.test(lineText(ctx, l).trim()); l--) above.push(lineText(ctx, l));
       f.exempt = testNameOffsets.has(nameOffset) || /\[\s*(?:Fact|Theory|Test|TestMethod|TestCase)\b/.test(f.attrText + above.join(' '));
     }
+  } else if (info.name === 'cpp') {
+    fns = findCppFunctions(M);
+    skipRe = CPP_SKIP_LINE;
   } else return;
   for (const f of fns) {
     if (f.exempt) continue;

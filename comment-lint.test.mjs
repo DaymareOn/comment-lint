@@ -45,7 +45,7 @@ test('fixtures: C#', () => {
 });
 
 test('fixtures: C++', () => {
-  assert.deepEqual(fixture('sample.cpp'), ['3:issue-ref', '7:test-name']);
+  assert.deepEqual(fixture('sample.cpp'), ['3:issue-ref', '7:test-name', '10:missing-doc', '24:missing-doc']);
 });
 
 test('fixtures: CSS, shell, YAML, PowerShell, HTML, batch', () => {
@@ -258,8 +258,33 @@ test('missing-doc: Go, Python, C#', () => {
   assert.deepEqual(hits('class A {\n  public A(int a) : base(a)\n  {\n    if (a > 1) { }\n  }\n}\n', 'A.cs'), ['2:missing-doc']);
 });
 
-test('missing-doc: C and C++ are not guessed', () => {
-  assert.deepEqual(hits('int f(int a) {\n  if (a) return 1;\n  return 2;\n}\n', 'a.cpp'), []);
+test('missing-doc: C and C++', () => {
+  const body = '{\n  if (a) return 1;\n  return 2;\n}\n';
+  const indented = body.replace(/\n(?=.)/g, '\n  ');
+  assert.deepEqual(hits('int f(int a) ' + body, 'a.cpp'), ['1:missing-doc']);
+  assert.deepEqual(hits('/// Does it.\nint f(int a) ' + body, 'a.cpp'), []);
+  assert.deepEqual(hits('/** Does it. */\nint f(int a) ' + body, 'a.cpp'), []);
+  assert.deepEqual(hits('// Does it.\nstatic inline int f(int a) ' + body, 'a.c'), []);
+  assert.deepEqual(hits('int x;\n\n// Does it.\n\nint f(int a) ' + body, 'a.cpp'), ['5:missing-doc']);
+  assert.deepEqual(hits('class A {\n public:\n  int get() const { return n; }\n  int n;\n};\n', 'a.hpp'), []);
+  assert.deepEqual(hits('class A {\n public:\n  int m(int a) ' + indented + '};\n', 'a.hpp'), ['3:missing-doc']);
+  assert.deepEqual(hits('class A {\n  /// Does it.\n  int m(int a) ' + indented + '};\n', 'a.hpp'), []);
+  assert.deepEqual(hits('A::A(int a) : n(a) ' + body, 'a.cpp'), []);
+  assert.deepEqual(hits('int Foo::bar(int a) ' + body, 'a.cpp'), []);
+  assert.deepEqual(hits('int Foo::bar(int a) ' + body + 'TEST(S, N) ' + body + 'int g(int a) ' + body, 'a.cpp'), ['9:missing-doc']);
+  assert.deepEqual(hits('/// Does it.\ntemplate <typename T>\nT f(T a) ' + body, 'a.hpp'), []);
+  assert.deepEqual(hits('template <typename T>\n/// Does it.\nT f(T a) ' + body, 'a.hpp'), []);
+  assert.deepEqual(hits('template <typename T>\nT f(T a) ' + body, 'a.hpp'), ['2:missing-doc']);
+  assert.deepEqual(hits('TEST(Suite, Name) ' + body, 'a_test.cpp'), []);
+  assert.deepEqual(hits('TEST_F(Fixture, Name) ' + body, 'a_test.cpp'), []);
+  assert.deepEqual(hits('int f(int);\nint g(int a) const;\nint h(int a) = delete;\n', 'a.h'), []);
+  assert.deepEqual(hits('namespace a {\nint v;\n}\nextern "C" {\nint w(int);\n}\n', 'a.h'), []);
+  assert.deepEqual(hits('namespace a {\nint f(int a) ' + body + '}\n', 'a.cpp'), ['2:missing-doc']);
+  assert.deepEqual(hits('extern "C" {\nint f(int a) ' + body + '}\n', 'a.h'), ['2:missing-doc']);
+  assert.deepEqual(hits('auto f = [](int a) ' + body.replace('}\n', '};\n'), 'a.cpp'), []);
+  assert.deepEqual(hits('int v[] = {\n  1,\n  2,\n  3,\n};\nenum E {\n  A,\n  B,\n  C,\n};\n', 'a.cpp'), []);
+  assert.deepEqual(hits('#define M(a) do { \\\n  if (a) f(); \\\n  g(); \\\n  h(); } while (0)\nint x;\n', 'a.h'), []);
+  assert.deepEqual(hits('struct S {\n  S(int a) : n{a}, m{a} ' + indented + '  int n, m;\n};\n', 'a.h'), ['2:missing-doc']);
 });
 
 test('newViolations: moving a faulty comment reports nothing, adding one does', () => {
@@ -311,7 +336,7 @@ test('cli: reports violations with exit 1 and a summary', () => {
   assert.match(r.out, /^issue-ref: 1$/m);
   assert.match(r.out, /^todo: 1$/m);
   assert.match(r.out, /^files scanned: js=1 py=1$/m);
-  assert.match(r.out, /^unsupported: missing-doc for C\/C\+\+ \(0 files\)$/m);
+  assert.match(r.out, /^no function finder for missing-doc: 0 files of other languages$/m);
 });
 
 test('cli: --rules filters, --json prints data, a clean repository exits 0', () => {
@@ -326,9 +351,12 @@ test('cli: --rules filters, --json prints data, a clean repository exits 0', () 
   assert.equal(runCli([clean]).status, 0);
 });
 
-test('cli: counts C and C++ files as unsupported for missing-doc', () => {
-  const dir = makeRepo({ 'a.cpp': 'int x;\n', 'b.h': 'int y;\n' });
-  assert.match(runCli([dir]).out, /unsupported: missing-doc for C\/C\+\+ \(2 files\)/);
+test('cli: C and C++ files are checked for missing-doc, not listed as unsupported', () => {
+  const dir = makeRepo({ 'a.cpp': 'int f(int a) {\n  if (a) return 1;\n  return 2;\n}\n', 'b.h': 'int y;\n' });
+  const r = runCli([dir]);
+  assert.match(r.out, /^a\.cpp:1: missing-doc: int f\(int a\) \{$/m);
+  assert.doesNotMatch(r.out, /unsupported/);
+  assert.equal(JSON.parse(runCli(['--json', dir]).out).summary.unsupportedMissingDocCpp, undefined);
 });
 
 test('cli: usage errors and unreadable repositories exit 2', () => {
